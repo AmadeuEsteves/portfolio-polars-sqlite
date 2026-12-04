@@ -37,9 +37,9 @@ def transform_data(df: pl.DataFrame) -> pl.DataFrame:
     
     # Exemplo: Vamos supor que a tabela tenha 'valor' e 'quantidade'
     # Vamos criar 'valor_total' e remover linhas com valor_total nulo
-    if "valor" in df.columns and "quantidade" in df.columns:
+    if "valor_unitario" in df.columns and "quantidade" in df.columns:
         df_processed = df.with_columns(
-            (pl.col("valor") * pl.col("quantidade")).alias("valor_total")
+            (pl.col("valor_unitario") * pl.col("quantidade")).alias("valor_total")
         ).filter(
             pl.col("valor_total").is_not_null()
         )
