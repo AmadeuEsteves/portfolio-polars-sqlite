@@ -1,22 +1,5 @@
-import importlib
-
-try:
-    pl = importlib.import_module("polars")
-except ModuleNotFoundError as exc:
-    if exc.name == "polars":
-        raise ModuleNotFoundError(
-            "Dependência 'polars' não encontrada. Instale-a com: python -m pip install polars"
-        ) from exc
-    raise
-try:
-    sqlalchemy = importlib.import_module("sqlalchemy")
-except ModuleNotFoundError as exc:
-    if exc.name == "sqlalchemy":
-        raise ModuleNotFoundError(
-            "Dependência 'sqlalchemy' não encontrada. Instale-a com: python -m pip install sqlalchemy"
-        ) from exc
-    raise
-create_engine = sqlalchemy.create_engine
+import polars as pl
+from sqlalchemy import create_engine
 import logging
 
 # Configuração de logging para debug
