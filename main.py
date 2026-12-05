@@ -1,82 +1,56 @@
-import polars as pl
-from sqlalchemy import create_engine
+import argparse
 import logging
+import time
+from sqlalchemy import create_engine
 
-# Configuração de logging para debug
+# Importando nossas classes refatoradas
+from src.writer import PolarsWriter, AdbcWriter
+from src.pipeline import read_table, transform_data
+
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-# Configuração do Banco de Dados
 DB_PATH = "large_data.db"
 TABLE_SOURCE = "vendas_raw"
 TABLE_TARGET = "vendas_processed"
 
-def create_engine_sqlite(path: str):
-    """Cria a engine do SQLAlchemy para o SQLite."""
-    return create_engine(f"sqlite:///{path}")
-
-def read_large_table(engine):
-    """
-    Lê a tabela de origem.
-    Nota: Para milhões de registros, o ideal seria usar iter_batches,
-    mas para o setup inicial, vamos ler e mostrar o shape.
-    """
-    logging.info(f"Lendo tabela {TABLE_SOURCE}...")
-    query = f"SELECT * FROM {TABLE_SOURCE}"
-    
-    # O Polars lê via SQLAlchemy de forma eficiente
-    df = pl.read_database(query=query, connection=engine.connect())
-    logging.info(f"Dados lidos: {df.shape[0]} linhas, {df.shape[1]} colunas")
-    return df
-
-def transform_data(df: pl.DataFrame) -> pl.DataFrame:
-    """
-    Aqui é onde a mágica do Polars acontece.
-    Vamos simular uma transformação: criar uma coluna calculada e filtrar.
-    """
-    logging.info("Aplicando transformações...")
-    
-    # Exemplo: Vamos supor que a tabela tenha 'valor' e 'quantidade'
-    # Vamos criar 'valor_total' e remover linhas com valor_total nulo
-    if "valor_unitario" in df.columns and "quantidade" in df.columns:
-        df_processed = df.with_columns(
-            (pl.col("valor_unitario") * pl.col("quantidade")).alias("valor_total")
-        ).filter(
-            pl.col("valor_total").is_not_null()
-        )
-    else:
-        # Fallback apenas para não quebrar o exemplo se a tabela não existir
-        logging.warning("Colunas 'valor'/'quantidade' não encontradas. Retornando original.")
-        df_processed = df
-        
-    logging.info(f"Transformação concluída. Shape final: {df_processed.shape}")
-    return df_processed
-
-def write_to_database(df: pl.DataFrame, engine):
-    """Escreve o DataFrame transformado de volta no SQLite."""
-    logging.info(f"Escrevendo dados na tabela {TABLE_TARGET}...")
-    
-    df.write_database(
-        table_name=TABLE_TARGET,
-        connection=engine,
-        if_table_exists="replace"  # 'replace' para sobrescrever, 'append' para adicionar
+def main():
+    # Configuração da Interface de Linha de Comando (CLI)
+    parser = argparse.ArgumentParser(description="Pipeline de Dados Polars -> SQLite")
+    parser.add_argument(
+        "engine", 
+        type=int, 
+        choices=[1, 2], 
+        help="Escolha a engine de escrita: 1 para Polars(Padrão), 2 para ADBC"
     )
-    logging.info("Escrita concluída com sucesso.")
+    args = parser.parse_args()
 
-if __name__ == "__main__":
-    # 1. Conexão
-    engine = create_engine_sqlite(DB_PATH)
+    # Injeção de Dependência baseada na escolha do usuário
+    writer_strategy = None
+    if args.engine == 1:
+        writer_strategy = PolarsWriter()
+    elif args.engine == 2:
+        writer_strategy = AdbcWriter()
+
+    # Conexão (SQLite)
+    engine = create_engine(f"sqlite:///{DB_PATH}")
     
-    # 2. Leitura
-    # try/except apenas para o caso de o banco ainda não existir
+    start_time = time.time()
+    
     try:
-        df_raw = read_large_table(engine)
+        # 1. Extração
+        df_raw = read_table(engine, TABLE_SOURCE)
         
-        # 3. Transformação
+        # 2. Transformação
         df_final = transform_data(df_raw)
         
-        # 4. Escrita
-        write_to_database(df_final, engine)
+        # 3. Carga (usando a estratégia escolhida)
+        writer_strategy.write(df_final, TABLE_TARGET, engine)
+        
+        elapsed = time.time() - start_time
+        logging.info(f"Pipeline finalizado com sucesso em {elapsed:.2f} segundos!")
         
     except Exception as e:
         logging.error(f"Erro no pipeline: {e}")
-        logging.info("Dica: Verifique se a tabela 'vendas_raw' existe no banco.")
+
+if __name__ == "__main__":
+    main()
